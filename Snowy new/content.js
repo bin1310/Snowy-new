@@ -125,7 +125,7 @@
       isDisplayingAnswer = true;
 
       if (answer.length <= 10 && !answer.includes(" ")) {
-        document.title = `USTH Moodle Answer: ${answer}`;
+        document.title = `Answer: ${answer}`;
         activeTitleTimeoutId = setTimeout(() => {
           restoreOriginalTitle();
         }, 2000);

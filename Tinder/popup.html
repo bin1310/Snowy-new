@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ENTER INVITE KEY</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --tinder-pink:#ff5864;
+      --tinder-orange:#ff8a66;
+      --muted:#9b9b9b;
+      --card-bg: rgba(255,255,255,0.98);
+    }
+
+    html,body{
+      height:100%;
+      min-height:400px;
+      width:680px;
+      margin:0;
+      font-family:'Poppins', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background: linear-gradient(135deg, var(--tinder-pink) 0%, var(--tinder-orange) 100%);
+      -webkit-font-smoothing:antialiased;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+      box-sizing:border-box;
+    }
+
+    .card{
+      width:100%;
+      max-width:640px;
+      background:var(--card-bg);
+      border-radius:18px;
+      padding:24px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.18);
+      text-align:center;
+      color:#222;
+    }
+
+    .title-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .logo{
+      height:56px;
+      width:56px;
+      margin:0 auto 8px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      border-radius:50%;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0));
+      box-shadow: 0 6px 18px rgba(255,88,100,0.12);
+    }
+
+    .logo svg { width:34px; height:34px; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.12)); }
+
+    h3{
+      margin:6px 0 10px;
+      font-weight:700;
+      letter-spacing:0.2px;
+      color:#2b2b2b;
+      font-size:16px;
+    }
+
+    label{
+      display:block;
+      font-size:11px;
+      color:var(--muted);
+      text-align:left;
+      margin-bottom:6px;
+      font-weight:600;
+    }
+
+    .field{
+      display:block;
+      padding:8px;
+      border-radius:12px;
+      border:1px solid rgba(16,16,16,0.06);
+      background:linear-gradient(180deg, #fff, #fbfbfb);
+      box-shadow: 0 6px 14px rgba(16,16,16,0.04) inset;
+      width:100%;
+      box-sizing:border-box;
+      font-size:14px;
+      outline:none;
+      transition:box-shadow .15s, transform .06s;
+    }
+    .field:focus{
+      box-shadow: 0 8px 20px rgba(255,88,100,0.14);
+      transform:translateY(-1px);
+      border-color: rgba(255,88,100,0.18);
+    }
+
+    .btn{
+      margin-top:12px;
+      width:100%;
+      padding:10px 12px;
+      border-radius:12px;
+      font-weight:700;
+      border:none;
+      color:white;
+      cursor:pointer;
+      background: linear-gradient(90deg, var(--tinder-pink), var(--tinder-orange));
+      box-shadow: 0 10px 26px rgba(255,88,100,0.18);
+      transition:transform .08s, box-shadow .12s, opacity .08s;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      gap:8px;
+      font-size:14px;
+    }
+    .btn:active{ transform:translateY(1px) scale(.997); }
+    .btn:disabled{ opacity:0.6; cursor:default; box-shadow:none; }
+
+    #status{
+      margin-top:10px;
+      font-size:13px;
+      color: #2f8f46;
+      min-height:18px;
+    }
+    #status.error{ color: #d93b3b; }
+
+    .small{
+      margin-top:8px;
+      font-size:11px;
+      color:var(--muted);
+    }
+
+    /* subtle responsive */
+    @media (max-width:360px){
+      .card{ width:100%; padding:14px; border-radius:14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card" role="dialog" aria-labelledby="title">
+   <div class="title-section">
+      <h3 id="title">Enter your Gemini API key (Google AI Studio)</h3>
+      <p>v3.5.0</p>
+      <p>Get free key at <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a></p>
+   </div>
+
+    <label for="inviteKey">GEMINI API KEY</label>
+    <input class="field" type="password" id="inviteKey" placeholder="Paste your Google AI Studio key (AIza...)..." aria-label="Gemini API key" autocomplete="off">
+
+    <button id="saveButton" class="btn" title="Save invite key">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21s-7-4.4-9-8.6C.7 8.6 4 4 8 4c.9 0 1.7.2 2.4.6.7-.4 1.5-.6 2.4-.6 4 0 7.3 4.6 5 8.4C19 16.6 12 21 12 21z" fill="white"/></svg>
+      Save Key
+    </button>
+
+    <div id="status" aria-live="polite"></div>
+    <div class="small">Your key is stored locally and used only by this extension.</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

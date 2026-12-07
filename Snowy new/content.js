@@ -56,9 +56,12 @@
     const answerElements = document.querySelectorAll(
       '.formulation .answer > div[class^="r"]',
     );
+    const isMultiSelect =
+      document.querySelectorAll('.formulation .answer input[type="checkbox"]')
+        .length > 0;
     const answers = [];
 
-    answerElements.forEach((answerDiv) => {
+    answerElements.forEach((answerDiv, idx) => {
       const answerLabel = answerDiv.querySelector('[data-region="answer-label"]');
       if (answerLabel) {
         const answerNumber =
@@ -71,20 +74,24 @@
         }
         const labelText = answerLabel.textContent.trim();
         if (labelText) {
-          answers.push(labelText);
+          answers.push(isMultiSelect ? `${idx + 1}. ${labelText}` : labelText);
           return;
         }
       }
 
       const fallbackText = answerDiv.textContent.trim();
       if (fallbackText) {
-        answers.push(fallbackText);
+        answers.push(
+          isMultiSelect ? `${idx + 1}. ${fallbackText}` : fallbackText,
+        );
       }
     });
 
     if (answers.length === 0) return null;
 
-    let fullQuestion = `${questionText}\n\n`;
+    let fullQuestion = isMultiSelect
+      ? `[MULTI-SELECT: return 1-based option positions like 1, 2, 3]\n${questionText}\n\n`
+      : `${questionText}\n\n`;
     fullQuestion += answers.join("\n");
 
     return fullQuestion;
@@ -124,11 +131,15 @@
       clearTitleDisplayTimers();
       isDisplayingAnswer = true;
 
-      if (answer.length <= 10 && !answer.includes(" ")) {
+      const isMultiIndexAnswer = /^\d+(?:,\s*\d+)+$/.test(answer);
+      if (
+        (answer.length <= 10 && !answer.includes(" ")) ||
+        (isMultiIndexAnswer && answer.length <= 16)
+      ) {
         document.title = `Answer: ${answer}`;
         activeTitleTimeoutId = setTimeout(() => {
           restoreOriginalTitle();
-        }, 2000);
+        }, isMultiIndexAnswer ? 2500 : 2000);
       } else {
         scrollTitleText(answer);
       }

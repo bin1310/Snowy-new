@@ -12,7 +12,8 @@ const MCQ_SYSTEM_INSTRUCTION = [
   'Return strictly JSON: {"answer": "<final_answer>"}.',
   'For single-choice labeled options (A/B/C/D), return only the single label like "A".',
   'For multiple-selection questions (choose multiple answers, checkboxes, "Select all that apply", "Chọn nhiều đáp án", or [MULTI-SELECT]), return ONLY the 1-based option position numbers in ascending order separated by ", " (e.g., "1, 2, 3" where 1 is the 1st option, 2 is the 2nd, etc.).',
-  "For short answers without options, return only the concise final answer.",
+  'For fill-in-the-blank questions with given words/choices/dropdowns/word-bank (e.g., blanks like ____, [BLANK_1], (1), (2), or [FILL-IN-THE-BLANK]), return ONLY the exact word/phrase for each blank in sequential order formatted as "1- <word1>, 2- <word2>, ..." (e.g., "1- apple, 2- banana").',
+  "For open short answers without options or blanks, return only the concise final answer.",
   'If unreadable or incomplete, return {"answer": "INSUFFICIENT_DATA"}.',
 ].join(" ");
 
@@ -22,7 +23,7 @@ const ANSWER_RESPONSE_SCHEMA = {
     answer: {
       type: "string",
       description:
-        'Final answer: single option letter like "A" for single-choice; 1-based positions like "1, 2, 3" in ascending order for multi-select; concise text for short answer; or "INSUFFICIENT_DATA".',
+        'Final answer: single option letter like "A" for single-choice; "1, 2, 3" for multi-select; "1- word1, 2- word2" in blank order for fill-in-the-blank with choices; concise text for open short answer; or "INSUFFICIENT_DATA".',
     },
   },
   required: ["answer"],
@@ -426,6 +427,33 @@ function normalizeMultiSelectCandidate(candidate) {
   return candidate;
 }
 
+function normalizeFillInBlankCandidate(candidate) {
+  // Normalize newline- or comma-separated numbered blank answers such as:
+  // "1 - apple\n2 - banana" or "1-apple, 2-banana" -> "1- apple, 2- banana"
+  const lines = candidate
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (
+    lines.length >= 2 &&
+    lines.every((line) => /^\d+\s*[-:.]\s*\S/.test(line))
+  ) {
+    return lines
+      .map((line) => line.replace(/^(\d+)\s*[-:.]\s*(.+)$/, "$1- $2"))
+      .join(", ");
+  }
+
+  if (/^\d+\s*-\s*[^,]+(?:\s*,\s*\d+\s*-\s*[^,]+)*$/.test(candidate)) {
+    return candidate
+      .split(",")
+      .map((part) => part.trim().replace(/^(\d+)\s*-\s*(.+)$/, "$1- $2"))
+      .join(", ");
+  }
+
+  return candidate;
+}
+
 function normalizeGeminiAnswer(rawText) {
   if (typeof rawText !== "string" || !rawText.trim()) {
     throw new GeminiClientError({
@@ -472,6 +500,7 @@ function normalizeGeminiAnswer(rawText) {
   }
 
   candidate = normalizeMultiSelectCandidate(candidate);
+  candidate = normalizeFillInBlankCandidate(candidate);
 
   if (!candidate) {
     throw new GeminiClientError({
@@ -577,7 +606,8 @@ async function queryGeminiWithText(questionText, apiKey, mode = EXTENSION_MODES.
 
   const prompt = [
     "Solve the following question accurately. Read the entire question and all choices carefully before choosing the answer.",
-    "If it allows multiple selections, return 1-based positions of all correct choices in order (e.g. \"1, 2, 3\"):",
+    '- If it allows multiple selections, return 1-based positions of all correct choices in order (e.g. "1, 2, 3").',
+    '- If it is fill-in-the-blank with given word choices, return "1- word1, 2- word2, ..." in order of the blanks:',
     "",
     normalizedQuestion,
   ].join("\n");
@@ -603,7 +633,7 @@ async function queryGeminiWithScreenshotDataUrl(
     input: [
       {
         type: "text",
-        text: "Examine this screenshot carefully. Read the full question and all visible answer options without skipping any choice. If it is a multiple-selection question (checkboxes / choose multiple), return ONLY the 1-based position numbers of the correct options in order (e.g. \"1, 2, 3\"); otherwise return only the final answer.",
+        text: 'Examine this screenshot carefully. Read the full question and all visible answer options without skipping any choice. If it is a multiple-selection question (checkboxes / choose multiple), return ONLY the 1-based position numbers of the correct options in order (e.g. "1, 2, 3"). If it is a fill-in-the-blank question with given word choices or dropdowns, return "1- word1, 2- word2, ..." in order of the blanks. Otherwise return only the final answer.',
       },
       {
         type: "image",

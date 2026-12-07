@@ -46,9 +46,93 @@
     }, duration);
   };
 
+  const extractBlankQuestion = (formulationEl, questionEl) => {
+    const clonedQ = questionEl.cloneNode(true);
+    let blankCount = 0;
+    const perBlankChoices = [];
+
+    // 1. Handle Moodle dropdown blanks (<select> inside .qtext)
+    clonedQ.querySelectorAll("select").forEach((selectEl) => {
+      blankCount += 1;
+      const options = [];
+      selectEl.querySelectorAll("option").forEach((opt) => {
+        const txt = opt.textContent.trim();
+        const val = opt.getAttribute("value");
+        const isPlaceholder =
+          !txt ||
+          val === "" ||
+          (val === "0" && /^(choose|select|\.\.\.|---)/i.test(txt)) ||
+          /^(choose\.\.\.|select\.\.\.)$/i.test(txt);
+        if (!isPlaceholder) {
+          options.push(txt);
+        }
+      });
+      if (options.length > 0) {
+        perBlankChoices.push(`Choices for [BLANK_${blankCount}]: ${options.join(", ")}`);
+      }
+      selectEl.replaceWith(document.createTextNode(` [BLANK_${blankCount}] `));
+    });
+
+    // 2. Handle Moodle drag-and-drop blanks (.drop inside .qtext)
+    clonedQ.querySelectorAll(".drop, span.place").forEach((dropEl) => {
+      blankCount += 1;
+      dropEl.replaceWith(document.createTextNode(` [BLANK_${blankCount}] `));
+    });
+
+    // 3. Handle inline text input blanks (<input type="text"> inside .qtext)
+    clonedQ.querySelectorAll('input[type="text"]').forEach((inputEl) => {
+      blankCount += 1;
+      inputEl.replaceWith(document.createTextNode(` [BLANK_${blankCount}] `));
+    });
+
+    if (blankCount === 0) {
+      return null;
+    }
+
+    // Collect shared word bank (e.g. Moodle drag-and-drop .answercontainer .draghome)
+    const wordBank = [];
+    const seenWords = new Set();
+    formulationEl
+      .querySelectorAll(".answercontainer .draghome, .drags .draghome")
+      .forEach((wordEl) => {
+        const w = wordEl.textContent.trim();
+        if (w && !seenWords.has(w)) {
+          seenWords.add(w);
+          wordBank.push(w);
+        }
+      });
+
+    const normalizedText = clonedQ.textContent.replace(/\s+/g, " ").trim();
+    if (!normalizedText) {
+      return null;
+    }
+
+    const parts = [
+      '[FILL-IN-THE-BLANK: return "1- answer, 2- answer, ..." in order of the blanks]',
+      normalizedText,
+    ];
+
+    if (perBlankChoices.length > 0) {
+      parts.push("", ...perBlankChoices);
+    }
+    if (wordBank.length > 0) {
+      parts.push("", `Word bank: ${wordBank.join(", ")}`);
+    }
+
+    return parts.join("\n");
+  };
+
   const extractMoodleQuestion = () => {
+    const formulationEl = document.querySelector(".formulation");
     const questionElement = document.querySelector(".formulation .qtext");
     if (!questionElement) return null;
+
+    if (formulationEl) {
+      const blankQuestion = extractBlankQuestion(formulationEl, questionElement);
+      if (blankQuestion) {
+        return blankQuestion;
+      }
+    }
 
     const questionText = questionElement.textContent.trim();
     if (!questionText) return null;

@@ -10,8 +10,9 @@ const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MCQ_SYSTEM_INSTRUCTION = [
   "Read the entire question and all options carefully.",
   'Return strictly JSON: {"answer": "<final_answer>"}.',
-  'For labeled options (A/B/C/D), return only the label(s) like "A".',
-  "For short answers, return only the concise final answer.",
+  'For single-choice labeled options (A/B/C/D), return only the single label like "A".',
+  'For multiple-selection questions (choose multiple answers, checkboxes, "Select all that apply", "Chọn nhiều đáp án", or [MULTI-SELECT]), return ONLY the 1-based option position numbers in ascending order separated by ", " (e.g., "1, 2, 3" where 1 is the 1st option, 2 is the 2nd, etc.).',
+  "For short answers without options, return only the concise final answer.",
   'If unreadable or incomplete, return {"answer": "INSUFFICIENT_DATA"}.',
 ].join(" ");
 
@@ -21,7 +22,7 @@ const ANSWER_RESPONSE_SCHEMA = {
     answer: {
       type: "string",
       description:
-        "Only the final answer (option letter like A/B/C/D, concise answer text, or INSUFFICIENT_DATA).",
+        'Final answer: single option letter like "A" for single-choice; 1-based positions like "1, 2, 3" in ascending order for multi-select; concise text for short answer; or "INSUFFICIENT_DATA".',
     },
   },
   required: ["answer"],
@@ -392,6 +393,39 @@ function stripCodeFences(text) {
   return fenceMatch ? fenceMatch[1].trim() : trimmed;
 }
 
+function formatMultiSelectIndices(indices) {
+  const uniqueSorted = [...new Set(indices)].sort((a, b) => a - b);
+  return uniqueSorted.join(", ");
+}
+
+function normalizeMultiSelectCandidate(candidate) {
+  const unwrapped = candidate.replace(/^\(([\s\S]*)\)$|^\[([\s\S]*)\]$/, "$1$2").trim();
+
+  // Case 1: Comma/space-separated 1-based numbers such as "1, 3, 2" or "1,2,3"
+  if (/^\d+(?:\s*,\s*\d+)+$/.test(unwrapped)) {
+    const nums = unwrapped
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    if (nums.length > 0) {
+      return formatMultiSelectIndices(nums);
+    }
+  }
+
+  // Case 2: Multiple option letters such as "A, C" or "A, B, D" -> convert to 1-based indices
+  if (/^[A-Za-z](?:\s*,\s*[A-Za-z])+$/.test(unwrapped)) {
+    const nums = unwrapped
+      .split(",")
+      .map((s) => s.trim().toUpperCase().charCodeAt(0) - 64)
+      .filter((n) => n >= 1 && n <= 26);
+    if (nums.length > 0) {
+      return formatMultiSelectIndices(nums);
+    }
+  }
+
+  return candidate;
+}
+
 function normalizeGeminiAnswer(rawText) {
   if (typeof rawText !== "string" || !rawText.trim()) {
     throw new GeminiClientError({
@@ -407,7 +441,11 @@ function normalizeGeminiAnswer(rawText) {
   try {
     const parsed = JSON.parse(cleaned);
     if (parsed && typeof parsed === "object" && parsed.answer !== undefined && parsed.answer !== null) {
-      candidate = String(parsed.answer).trim();
+      if (Array.isArray(parsed.answer)) {
+        candidate = parsed.answer.map((x) => String(x).trim()).join(", ");
+      } else {
+        candidate = String(parsed.answer).trim();
+      }
     } else if (typeof parsed === "string") {
       candidate = parsed.trim();
     }
@@ -432,6 +470,8 @@ function normalizeGeminiAnswer(rawText) {
   if (/^[A-Za-z]\.$/.test(candidate)) {
     candidate = candidate.slice(0, 1);
   }
+
+  candidate = normalizeMultiSelectCandidate(candidate);
 
   if (!candidate) {
     throw new GeminiClientError({
@@ -536,7 +576,8 @@ async function queryGeminiWithText(questionText, apiKey, mode = EXTENSION_MODES.
   }
 
   const prompt = [
-    "Solve the following question accurately. Read the entire question and all choices carefully before choosing the answer:",
+    "Solve the following question accurately. Read the entire question and all choices carefully before choosing the answer.",
+    "If it allows multiple selections, return 1-based positions of all correct choices in order (e.g. \"1, 2, 3\"):",
     "",
     normalizedQuestion,
   ].join("\n");
@@ -562,7 +603,7 @@ async function queryGeminiWithScreenshotDataUrl(
     input: [
       {
         type: "text",
-        text: "Examine this screenshot carefully. Read the full question and all visible answer options without skipping any choice, then return only the final answer.",
+        text: "Examine this screenshot carefully. Read the full question and all visible answer options without skipping any choice. If it is a multiple-selection question (checkboxes / choose multiple), return ONLY the 1-based position numbers of the correct options in order (e.g. \"1, 2, 3\"); otherwise return only the final answer.",
       },
       {
         type: "image",

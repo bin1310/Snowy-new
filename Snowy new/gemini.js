@@ -65,6 +65,48 @@ function getInteractionsEndpoint() {
   return `${AI_CONFIG.apiBaseUrl}/${AI_CONFIG.apiVersion}/interactions`;
 }
 
+function getGenerateContentEndpoint(model) {
+  return `${AI_CONFIG.apiBaseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+}
+
+function toGenerateContentPayload(interactionsPayload) {
+  const parts = [];
+  if (typeof interactionsPayload.input === "string") {
+    parts.push({ text: interactionsPayload.input });
+  } else if (Array.isArray(interactionsPayload.input)) {
+    for (const item of interactionsPayload.input) {
+      if (item?.type === "text" && typeof item.text === "string") {
+        parts.push({ text: item.text });
+      } else if (item?.type === "image" && item.data && item.mime_type) {
+        parts.push({
+          inline_data: {
+            mime_type: item.mime_type,
+            data: item.data,
+          },
+        });
+      }
+    }
+  }
+
+  const body = {
+    contents: [{ role: "user", parts }],
+  };
+
+  if (interactionsPayload.system_instruction) {
+    body.system_instruction = {
+      parts: [{ text: interactionsPayload.system_instruction }],
+    };
+  }
+
+  if (interactionsPayload.response_format?.mime_type === "application/json") {
+    body.generationConfig = {
+      responseMimeType: "application/json",
+    };
+  }
+
+  return body;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -161,7 +203,7 @@ function classifyHttpError(status, errorPayload, response) {
     });
   }
 
-  const shortReason = apiMessage.slice(0, 60);
+  const shortReason = apiMessage.slice(0, 140);
   return new GeminiClientError({
     code: ERROR_CODES.GEMINI_ERROR,
     message: `Gemini request error (${status}): ${apiMessage}`,
@@ -218,14 +260,32 @@ async function callGeminiWithRetry(payload, apiKey) {
   };
 
   let activePayload = payload;
+  let useGenerateContentFallback = false;
   let lastError = null;
 
-  for (let attempt = 0; attempt <= AI_CONFIG.maxRetries; attempt++) {
-    const body = JSON.stringify(activePayload);
+  for (let attempt = 0; attempt <= AI_CONFIG.maxRetries + 1; attempt++) {
+    const url = useGenerateContentFallback
+      ? getGenerateContentEndpoint(activePayload.model)
+      : getInteractionsEndpoint();
+    const headers = useGenerateContentFallback
+      ? {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey.trim(),
+        }
+      : {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey.trim(),
+          "Api-Revision": AI_CONFIG.apiRevision,
+        };
+    const requestPayload = useGenerateContentFallback
+      ? toGenerateContentPayload(activePayload)
+      : activePayload;
+    const body = JSON.stringify(requestPayload);
     try {
       debugLog(`Sending Gemini request (attempt ${attempt + 1}/${AI_CONFIG.maxRetries + 1})`, {
         model: activePayload.model,
         thinkingLevel: activePayload.generation_config?.thinking_level,
+        fallbackEndpoint: useGenerateContentFallback,
       });
 
       const response = await fetchWithTimeout(
@@ -281,6 +341,9 @@ async function callGeminiWithRetry(payload, apiKey) {
       lastError = classified;
       debugWarn(`Attempt ${attempt + 1} failed:`, classified.code, classified.message);
 
+      const canSwitchToGenerateContent =
+        classified.status === 400 && !useGenerateContentFallback;
+
       const canFallbackModel =
         AI_CONFIG.fallbackModel &&
         activePayload.model !== AI_CONFIG.fallbackModel &&
@@ -290,11 +353,18 @@ async function callGeminiWithRetry(payload, apiKey) {
           classified.status === 503);
 
       const shouldRetry =
-        (classified.retryable || canFallbackModel) &&
-        attempt < AI_CONFIG.maxRetries;
+        canSwitchToGenerateContent ||
+        ((classified.retryable || canFallbackModel) &&
+          attempt < AI_CONFIG.maxRetries);
 
       if (!shouldRetry) {
         throw classified;
+      }
+
+      if (canSwitchToGenerateContent) {
+        useGenerateContentFallback = true;
+        debugLog("Interactions API returned 400; retrying via generateContent endpoint...");
+        continue;
       }
 
       if (classified.status === 500 && activePayload.response_format) {
